@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Infinite Tycoon — Admin</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+  :root{--bg:#0e1116;--panel:#171c24;--panel2:#1e2530;--line:#2a3342;--text:#e8edf4;--dim:#8c98aa;--gold:#f4c542;--green:#3ecf8e;--red:#ff6b6b;--blue:#5aa9ff}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font:14px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;padding:24px}
+  h1{font-size:20px;margin:0 0 4px}
+  .sub{color:var(--dim);margin-bottom:20px}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:20px;max-width:480px;margin:0 auto}
+  input{width:100%;background:var(--panel2);border:1px solid var(--line);border-radius:8px;color:var(--text);padding:10px 12px;margin-bottom:10px;font-size:14px}
+  button{width:100%;background:var(--blue);color:#0a0e14;border:0;border-radius:8px;padding:11px;font-size:14px;font-weight:600;cursor:pointer}
+  button:hover{filter:brightness(1.08)}
+  .status{color:var(--dim);font-size:13px;margin-top:10px;min-height:16px}
+  .err{color:var(--red)}
+  table{width:100%;border-collapse:collapse;margin-top:16px;font-size:13px}
+  th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);white-space:nowrap}
+  th{color:var(--dim);font-weight:600;position:sticky;top:0;background:var(--bg)}
+  tr:hover td{background:var(--panel)}
+  .wrap-table{overflow-x:auto;max-width:1100px;margin:0 auto}
+  .stats{display:flex;gap:16px;flex-wrap:wrap;max-width:1100px;margin:0 auto 20px}
+  .stat{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px 18px;min-width:140px}
+  .stat b{display:block;font-size:22px;color:var(--gold)}
+  .stat span{color:var(--dim);font-size:12px}
+  a{color:var(--blue)}
+  .refresh{width:auto;display:inline-block;padding:7px 14px;margin-top:16px}
+</style>
+</head>
+<body>
+<div id="gate" class="card">
+  <h1>Infinite Tycoon — Admin</h1>
+  <div class="sub">Sign in with the owner account to view player stats.</div>
+  <input id="email" type="email" placeholder="Email" value="davidmalul66@gmail.com">
+  <input id="pass" type="password" placeholder="Password">
+  <button id="in">Sign in</button>
+  <div id="status" class="status"></div>
+</div>
+<div id="dash" style="display:none">
+  <h1>Infinite Tycoon — Player Dashboard</h1>
+  <div class="sub" id="who"></div>
+  <div class="stats" id="statRow"></div>
+  <div class="wrap-table"><table id="tbl"><thead><tr>
+    <th>Email</th><th>Signed up</th><th>Last sign-in</th><th>Cash</th><th>Lifetime earned</th>
+    <th>Unlocked</th><th>Ascensions</th><th>Playtime</th><th>Last save</th>
+  </tr></thead><tbody id="rows"></tbody></table></div>
+  <button class="refresh" id="refresh">Refresh</button>
+</div>
+<script>
+const sb = window.supabase.createClient("https://zsiwslnihhmwlarszeuz.supabase.co","sb_publishable_epmeaG7Gy24SHMEuvhBtPw_USk8ZS9M");
+const $ = id => document.getElementById(id);
+const fmt = n => {
+  n = Number(n)||0;
+  if (n < 1000) return n.toFixed(0);
+  const u = ["","K","M","B","T","Qa","Qi","Sx","Sp","Oc","No","Dc"];
+  let i = 0;
+  while (Math.abs(n) >= 1000 && i < u.length-1) { n /= 1000; i++; }
+  return n.toFixed(2) + u[i];
+};
+const hms = s => {
+  s = Math.floor(Number(s)||0);
+  const h = Math.floor(s/3600), m = Math.floor((s%3600)/60);
+  return h + "h " + m + "m";
+};
+const timeAgo = iso => {
+  if (!iso) return "—";
+  const d = (Date.now() - new Date(iso).getTime())/1000;
+  if (d < 60) return "just now";
+  if (d < 3600) return Math.floor(d/60) + "m ago";
+  if (d < 86400) return Math.floor(d/3600) + "h ago";
+  return Math.floor(d/86400) + "d ago";
+};
+
+async function loadStats(){
+  const { data, error } = await sb.rpc("tycoon_admin_stats");
+  if (error) { $("status").textContent = "Error: " + error.message; return; }
+  const rows = data || [];
+  const totalPlayers = rows.length;
+  const activeToday = rows.filter(r => (Date.now() - new Date(r.last_sign_in_at).getTime()) < 86400000).length;
+  const totalPlay = rows.reduce((a,r) => a + (Number(r.play_seconds)||0), 0);
+  $("statRow").innerHTML =
+    '<div class="stat"><b>'+totalPlayers+'</b><span>Total players</span></div>' +
+    '<div class="stat"><b>'+activeToday+'</b><span>Active in last 24h</span></div>' +
+    '<div class="stat"><b>'+hms(totalPlay)+'</b><span>Combined playtime</span></div>';
+  $("rows").innerHTML = rows.map(r => (
+    '<tr><td>'+r.email+'</td>'+
+    '<td>'+timeAgo(r.created_at)+'</td>'+
+    '<td>'+timeAgo(r.last_sign_in_at)+'</td>'+
+    '<td>$'+fmt(r.cash)+'</td>'+
+    '<td>$'+fmt(r.lifetime_earned)+'</td>'+
+    '<td>'+r.unlocked+'/10</td>'+
+    '<td>'+r.ascensions+'</td>'+
+    '<td>'+hms(r.play_seconds)+'</td>'+
+    '<td>'+timeAgo(r.last_cloud_save)+'</td></tr>'
+  )).join("");
+}
+
+async function enter(user){
+  $("gate").style.display = "none";
+  $("dash").style.display = "";
+  $("who").textContent = "Signed in as " + user.email;
+  await loadStats();
+}
+
+sb.auth.getSession().then(({data}) => {
+  if (data.session && data.session.user.email === "davidmalul66@gmail.com") enter(data.session.user);
+});
+
+$("in").onclick = async () => {
+  $("status").textContent = "Signing in...";
+  $("status").className = "status";
+  const { data, error } = await sb.auth.signInWithPassword({ email: $("email").value.trim(), password: $("pass").value });
+  if (error) { $("status").textContent = error.message; $("status").className = "status err"; return; }
+  if (data.user.email !== "davidmalul66@gmail.com") {
+    $("status").textContent = "This page is restricted to the owner account.";
+    $("status").className = "status err";
+    await sb.auth.signOut();
+    return;
+  }
+  await enter(data.user);
+};
+
+$("refresh") && $("refresh").addEventListener("click", loadStats);
+document.addEventListener("click", e => { if (e.target && e.target.id === "refresh") loadStats(); });
+</script>
+</body>
+</html>
